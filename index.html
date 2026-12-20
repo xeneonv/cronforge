@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CronForge — cron schedules that survive DST</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --panel:#131824; --line:#232c42;
+          --text:#e8ecf6; --muted:#93a0bd; --accent:#f5b942; --bad:#ff6b6b;
+          --good:#51cf8a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui, sans-serif; background:var(--bg);
+         color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 2.4rem; margin: 0 0 4px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--muted); margin: 0 0 32px; }
+  .panel { background: var(--panel); border:1px solid var(--line);
+           border-radius: 14px; padding: 20px; margin-bottom: 18px; }
+  label { display:block; font-size:.8rem; text-transform:uppercase;
+          letter-spacing:.08em; color:var(--muted); margin-bottom:6px; }
+  input, select { width:100%; padding:12px; border-radius:9px;
+    border:1px solid var(--line); background:#0d1220; color:var(--text);
+    font: 1rem ui-monospace, monospace; }
+  .row { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:14px;
+         margin-top:14px; }
+  @media (max-width:640px){ .row{ grid-template-columns:1fr; } }
+  #explain { font-size:1.1rem; margin:0; }
+  #error { color:var(--bad); margin:0; font-family:ui-monospace,monospace; }
+  ol { margin:0; padding-left: 1.4em; font-family:ui-monospace,monospace; }
+  li { padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  li:last-child { border-bottom: 0; }
+  .local { color: var(--muted); font-size:.9em; }
+  .presets button { background:#0d1220; color:var(--text);
+    border:1px solid var(--line); border-radius:999px; padding:7px 14px;
+    margin: 0 8px 8px 0; cursor:pointer; font: .9rem ui-monospace,monospace; }
+  .presets button:hover { border-color: var(--accent); color: var(--accent); }
+  footer { color:var(--muted); font-size:.9rem; }
+  code { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cron<span>Forge</span></h1>
+  <p class="tag">Cron schedules that survive daylight saving. Gaps are
+  skipped, folds follow a policy you choose — never a silent surprise.</p>
+
+  <div class="panel">
+    <label for="expr">Cron expression</label>
+    <input id="expr" value="30 1 * * *" spellcheck="false" autocomplete="off">
+    <div class="row">
+      <div><label for="tz">Time zone</label>
+        <select id="tz"></select></div>
+      <div><label for="fold">DST fold policy</label>
+        <select id="fold">
+          <option value="both">both occurrences run</option>
+          <option value="first">first only</option>
+          <option value="second">second only</option>
+        </select></div>
+      <div><label for="from">From (local)</label>
+        <input id="from" type="datetime-local"></div>
+    </div>
+  </div>
+
+  <div class="panel presets">
+    <label>Try the traps</label>
+    <button data-expr="30 2 * * *" data-tz="America/New_York"
+      data-from="2026-03-07T12:00">02:30 on spring-forward day</button>
+    <button data-expr="30 1 * * *" data-tz="America/New_York"
+      data-from="2026-10-31T12:00">01:30 on fall-back day</button>
+    <button data-expr="0 0 13 * FRI" data-tz="UTC"
+      data-from="2026-12-01T00:00">13th OR Friday</button>
+    <button data-expr="0 0 29 2 *" data-tz="UTC"
+      data-from="2026-01-01T00:00">leap day</button>
+    <button data-expr="0 0 L * *" data-tz="Asia/Jakarta"
+      data-from="2028-01-15T00:00">last day of month</button>
+    <button data-expr="0 0 30 2 *" data-tz="UTC"
+      data-from="2026-01-01T00:00">February 30 (impossible)</button>
+  </div>
+
+  <div class="panel">
+    <p id="explain"></p>
+    <p id="error" hidden></p>
+  </div>
+
+  <div class="panel">
+    <label>Next 8 runs (UTC, with wall-clock in the chosen zone)</label>
+    <ol id="runs"></ol>
+  </div>
+
+  <footer>Zero dependencies. The same <code>src/cron.js</code> powers this
+  page, the CLI and the test suite — run <code>node --test</code>.</footer>
+</main>
+<script type="module">
+import { nextRuns, explain, localParts } from "./src/cron.js";
+
+const $ = (id) => document.getElementById(id);
+const zones = ["UTC", "America/New_York", "America/Santiago",
+  "Europe/Berlin", "Europe/London", "Asia/Jakarta", "Asia/Kathmandu",
+  "Australia/Sydney", "Pacific/Chatham", "Pacific/Apia"];
+$("tz").innerHTML = zones.map((z) => `<option>${z}</option>`).join("");
+$("tz").value = "America/New_York";
+$("from").value = "2026-10-31T12:00";
+
+function render() {
+  const opts = { timeZone: $("tz").value, fold: $("fold").value,
+                 count: 8, from: new Date($("from").value + ":00Z") };
+  try {
+    $("error").hidden = true;
+    $("explain").textContent = explain($("expr").value, opts);
+    $("runs").innerHTML = nextRuns($("expr").value, opts).map((d) => {
+      const p = localParts(d, opts.timeZone);
+      const wall = `${p.year}-${String(p.month).padStart(2, "0")}-` +
+        `${String(p.day).padStart(2, "0")} ` +
+        `${String(p.hour).padStart(2, "0")}:` +
+        `${String(p.minute).padStart(2, "0")}`;
+      return `<li>${d.toISOString()} <span class="local">= ${wall} ` +
+             `${opts.timeZone}</span></li>`;
+    }).join("");
+  } catch (err) {
+    $("explain").textContent = "";
+    $("runs").innerHTML = "";
+    $("error").hidden = false;
+    $("error").textContent = "error: " + err.message;
+  }
+}
+for (const id of ["expr", "tz", "fold", "from"]) {
+  $(id).addEventListener("input", render);
+}
+document.querySelectorAll(".presets button").forEach((b) => {
+  b.addEventListener("click", () => {
+    $("expr").value = b.dataset.expr;
+    $("tz").value = b.dataset.tz;
+    $("from").value = b.dataset.from;
+    render();
+  });
+});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"bin":{"cronforge":"src/cli.js"},"description":"Cron parser and next-run engine with explicit DST gap/fold policy","license":"MIT","name":"cronforge","scripts":{"demo":"node src/cli.js \"30 1 * * *\" --tz America/New_York --from 2026-10-31T12:00:00Z","test":"node --test"},"type":"module","version":"1.0.0"}
